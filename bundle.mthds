@@ -1,0 +1,116 @@
+domain    = "hr_onboarding_compliance"
+description = "Validate new hire document packages against a compliance checklist, producing a completeness audit"
+main_pipe = "onboarding_compliance"
+
+[concept.DocumentCheck]
+description = "Compliance check result for a single required document"
+
+[concept.DocumentCheck.structure]
+document_name = { type = "text", description = "Name of the required document (e.g., I-9, NDA, offer letter)", required = true }
+status        = { choices = ["complete", "incomplete", "missing", "expired"], description = "Completion status of the document", required = true }
+signature     = { choices = ["yes", "no", "not applicable"], description = "Whether a required signature is present" }
+date_valid    = { choices = ["yes", "no", "not applicable"], description = "Whether the document date is within acceptable range" }
+deficiency    = { type = "text", description = "Specific deficiency if incomplete (e.g., I-9 Section 2 not completed by employer)" }
+
+[concept.HireReadiness]
+description = "Completeness assessment for a single new hire's document package"
+
+[concept.HireReadiness.structure]
+employee_name    = { type = "text", description = "Full name of the new hire", required = true }
+start_date       = { type = "text", description = "Planned start date" }
+department       = { type = "text", description = "Department the hire is joining" }
+role             = { type = "text", description = "Job title" }
+document_checks  = { type = "list", item_type = "concept", item_concept_ref = "hr_onboarding_compliance.DocumentCheck", description = "Status of each required document" }
+overall_readiness = { choices = ["ready to start", "action needed before start", "critical gaps"], description = "Overall readiness assessment", required = true }
+blocking_issues  = { type = "text", description = "Issues that must be resolved before Day 1", required = true }
+
+[concept.OnboardingComplianceReport]
+description = "Aggregate compliance report across all new hires"
+
+[concept.OnboardingComplianceReport.structure]
+total_hires_assessed    = { type = "integer", description = "Total number of new hires assessed", required = true }
+ready_count             = { type = "integer", description = "Number ready to start" }
+action_needed_count     = { type = "integer", description = "Number needing action before start" }
+critical_gaps_count     = { type = "integer", description = "Number with critical gaps" }
+critical_gaps_by_date   = { type = "text", description = "All critical gaps sorted by start date, soonest first", required = true }
+completion_rate_by_type = { type = "text", description = "Document completion rate by type (which documents are most frequently missing)" }
+executive_summary       = { type = "text", description = "Executive summary for HR Director", required = true }
+
+# --- Pipes ---
+
+[pipe.onboarding_compliance]
+type        = "PipeSequence"
+description = "Validate new hire document packages and compile a compliance report"
+inputs      = { hire_packages = "Document[]", compliance_checklist = "Text" }
+output      = "OnboardingComplianceReport"
+steps = [
+    { pipe = "check_single_hire", batch_over = "hire_packages", batch_as = "hire_package", result = "hire_readiness_results" },
+    { pipe = "compile_compliance_report", result = "compliance_report" },
+]
+
+[pipe.check_single_hire]
+type        = "PipeSequence"
+description = "Extract and validate documents for a single new hire"
+inputs      = { hire_package = "Document", compliance_checklist = "Text" }
+output      = "HireReadiness"
+steps = [
+    { pipe = "extract_hire_documents", result = "pages" },
+    { pipe = "validate_completeness", result = "hire_readiness" },
+]
+
+[pipe.extract_hire_documents]
+type        = "PipeExtract"
+description = "Extract text content from a new hire's document package"
+inputs      = { hire_package = "Document" }
+output      = "Page[]"
+model       = "@default-text-from-pdf"
+
+[pipe.validate_completeness]
+type        = "PipeLLM"
+description = "Validate a new hire's documents against the compliance checklist"
+inputs      = { pages = "Page[]", compliance_checklist = "Text" }
+output      = "HireReadiness"
+model       = "$writing-factual"
+prompt      = """You are an HR compliance specialist validating new hire documentation.
+
+Review the extracted documents below against every item in the compliance checklist.
+
+For each required document:
+- Determine status: complete, incomplete, missing, or expired
+- Check if required signatures are present: yes, no, or not applicable
+- Check if dates are within acceptable range: yes, no, or not applicable
+- Note specific deficiencies for any incomplete documents
+
+Identify the employee name, start date, department, and role from the documents.
+
+Assess overall readiness: ready to start, action needed before start, or critical gaps.
+
+List all blocking issues that must be resolved before Day 1.
+
+--- COMPLIANCE CHECKLIST ---
+@compliance_checklist
+
+--- HIRE DOCUMENTS ---
+@pages"""
+
+[pipe.compile_compliance_report]
+type        = "PipeLLM"
+description = "Compile all hire readiness results into an aggregate compliance report"
+inputs      = { hire_readiness_results = "HireReadiness[]", compliance_checklist = "Text" }
+output      = "OnboardingComplianceReport"
+model       = "$writing-factual"
+prompt      = """You are an HR director reviewing onboarding compliance across all new hires.
+
+Count hires by readiness tier (ready to start, action needed, critical gaps).
+
+List all critical gaps sorted by start date (soonest first) so the most urgent issues surface first.
+
+Calculate the document completion rate by type: which documents are most frequently missing or incomplete across all hires?
+
+Write an executive summary for the HR Director highlighting the overall state of onboarding readiness and priority actions.
+
+--- COMPLIANCE CHECKLIST ---
+@compliance_checklist
+
+--- ALL HIRE READINESS RESULTS ---
+@hire_readiness_results"""

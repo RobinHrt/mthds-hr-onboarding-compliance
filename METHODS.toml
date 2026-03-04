@@ -1,0 +1,12 @@
+[package]
+name = "hr_onboard_compliance"
+address = "github.com/RobinHrt/mthds-hr-onboarding-compliance"
+display_name = "HR Onboarding Compliance"
+version = "1.0.0"
+description = "Validate new hire document packages against a compliance checklist"
+license = "MIT"
+mthds_version = ">=1.0.0"
+main_pipe = "onboarding_compliance"
+
+[exports.hr_onboarding_compliance]
+pipes = ["onboarding_compliance", "check_single_hire", "extract_hire_documents", "validate_completeness", "compile_compliance_report"]

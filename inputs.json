@@ -1,0 +1,19 @@
+{
+  "hire_packages": {
+    "concept": "native.Document",
+    "content": [
+      {
+        "url": "/path/to/hire1_package.pdf"
+      },
+      {
+        "url": "/path/to/hire2_package.pdf"
+      }
+    ]
+  },
+  "compliance_checklist": {
+    "concept": "native.Text",
+    "content": {
+      "text": "text_value"
+    }
+  }
+}
